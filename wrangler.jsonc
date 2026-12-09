@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "printxpress-staging",
+  "main": "worker.ts",
+  "compatibility_date": "2025-10-22",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api",
+      "/api/*",
+      "/downloads/PrintXpress-Setup.exe",
+      "/_internal/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "printxpress-staging-db",
+      "database_id": "d3d9fa6b-79d2-4d71-8c22-0392be9f177e"
+    }
+  ]
+}

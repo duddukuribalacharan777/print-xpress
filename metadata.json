@@ -1,0 +1,6 @@
+{
+  "name": "SwiftPrint - Document Printing & Kiosk Release",
+  "description": "Fast, contactless document printing service with mobile QR uploads, live print queue, customer tracking dashboard, and instant print release.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

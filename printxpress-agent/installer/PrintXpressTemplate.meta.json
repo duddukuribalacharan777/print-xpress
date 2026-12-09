@@ -1,0 +1,8 @@
+{
+  "cSourceSha256": "140bcca0e222941c9739df47d5e942dc00fb515add22733325e4db80de6764ae",
+  "rcSourceSha256": "670ade58d4a72f824162bc7df4a25c1f30d8aeb40cad6a413f1df319a1da1a21",
+  "manifestSha256": "4df0b37beb4ce870b53005b219250b05bf3614e44216da53eed52bdb416f17ab",
+  "templateSha256": "45e3c44eb45ea5b0866a99961f1148cbee36b5ce661e50c5d7a8264fdbb7eb74",
+  "crypt32Linked": true,
+  "compiler": "C:\\msys64\\ucrt64\\bin\\gcc.EXE"
+}
