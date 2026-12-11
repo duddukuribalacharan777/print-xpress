@@ -543,8 +543,13 @@ function decodeBase64DataUrl(
   };
 }
 
-function sha256Hex(value: Uint8Array): string {
-  return crypto.createHash('sha256').update(value).digest('hex');
+async function sha256Hex(value: Uint8Array): Promise<string> {
+  const input = new Uint8Array(value.byteLength);
+  input.set(value);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', input);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
 }
 
 function bytesToDataUrl(body: Uint8Array, contentType: string): string {
@@ -840,7 +845,7 @@ export async function createApp(
     const dataUrl = decodeBase64DataUrl(job.fileDataUrl);
     if (!dataUrl) return { value: job };
     const key = `jobs/${encodeURIComponent(job.id)}/${crypto.randomUUID()}`;
-    const sha256 = sha256Hex(dataUrl.body);
+    const sha256 = await sha256Hex(dataUrl.body);
     await fileStorage.put(key, dataUrl.body, {
       contentType: dataUrl.contentType,
       sha256,
@@ -867,7 +872,7 @@ export async function createApp(
     }
     const object = await fileStorage.get(job.fileStorageKey);
     if (!object) throw new Error(`Stored job document "${job.id}" was not found.`);
-    const actualHash = sha256Hex(object.body);
+    const actualHash = await sha256Hex(object.body);
     if (job.fileSha256 && actualHash !== job.fileSha256) {
       throw new Error(`Stored job document "${job.id}" failed its SHA-256 integrity check.`);
     }
@@ -880,7 +885,7 @@ export async function createApp(
     }
     const object = await fileStorage.get(job.fileStorageKey);
     if (!object) throw new Error(`Stored job document "${job.id}" was not found.`);
-    if (sha256Hex(object.body) !== job.fileSha256) {
+    if ((await sha256Hex(object.body)) !== job.fileSha256) {
       throw new Error(`Stored job document "${job.id}" failed its SHA-256 integrity check.`);
     }
     const apiJob: PrintJob = {
@@ -906,7 +911,7 @@ export async function createApp(
     }
     const object = await fileStorage.get(settings.planPaymentQrObjectKey);
     if (!object) throw new Error('The stored payment QR image was not found.');
-    const actualHash = sha256Hex(object.body);
+    const actualHash = await sha256Hex(object.body);
     if (settings.planPaymentQrSha256 && actualHash !== settings.planPaymentQrSha256) {
       throw new Error('The stored payment QR image failed its SHA-256 integrity check.');
     }
@@ -1447,7 +1452,7 @@ export async function createApp(
       const qrData = decodeBase64DataUrl(nextQrUrl);
       if (fileStorage && qrData) {
         const key = `payment-qr/${crypto.randomUUID()}`;
-        const sha256 = sha256Hex(qrData.body);
+        const sha256 = await sha256Hex(qrData.body);
         await fileStorage.put(key, qrData.body, {
           contentType: qrData.contentType,
           sha256,
@@ -4005,7 +4010,7 @@ export async function createApp(
       expiresEpochSec
     );
     const pdfBuffer = await loadJobPdf(job);
-    const sha256 = sha256Hex(pdfBuffer);
+    const sha256 = await sha256Hex(pdfBuffer);
 
     const isColor = job.options?.colorMode === 'color';
     const routedPrinter = isColor
@@ -4101,7 +4106,7 @@ export async function createApp(
       return;
     }
 
-    const sha256 = sha256Hex(pdfBuffer);
+    const sha256 = await sha256Hex(pdfBuffer);
     const safeFileName = (job.fileName || `job-${job.id}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
 
     res.setHeader('Content-Type', 'application/pdf');
@@ -4481,7 +4486,7 @@ export async function createApp(
       return;
     }
 
-    const sha256 = sha256Hex(fileBuffer);
+    const sha256 = await sha256Hex(fileBuffer);
 
     // Never serve an unsigned installer or a raw native launcher binary under PrintXpress-Setup.exe
     const protectedAssets = await Promise.all([
@@ -4495,9 +4500,11 @@ export async function createApp(
       });
       return;
     }
-    const nonInstallerHashes = protectedAssets
-      .filter((asset): asset is Buffer => asset !== null)
-      .map((asset) => sha256Hex(asset));
+    const nonInstallerHashes = await Promise.all(
+      protectedAssets
+        .filter((asset): asset is Buffer => asset !== null)
+        .map((asset) => sha256Hex(asset))
+    );
 
     if (!hasEmbeddedAuthenticodeSignature(fileBuffer) || nonInstallerHashes.includes(sha256)) {
       res.status(503).json({
@@ -4522,7 +4529,7 @@ export async function createApp(
       ? null
       : await readInstallerAsset('printxpress-agent/dist/PrintXpress-Setup.exe');
     const distSha256 = expectedInstallerSha256 ||
-      (distInstaller ? sha256Hex(distInstaller) : null);
+      (distInstaller ? await sha256Hex(distInstaller) : null);
     if (distSha256 && distSha256 !== sha256) {
       res.status(503).json({
         ok: false,

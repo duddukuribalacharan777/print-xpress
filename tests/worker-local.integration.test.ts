@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,7 +69,7 @@ async function waitForWorkerResponse(
   url: string,
   output: () => string
 ): Promise<Response> {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
     if (child.exitCode !== null) {
       throw new Error(`Local Worker exited before responding.\n${output()}`);
     }
@@ -85,6 +87,20 @@ async function waitForWorkerResponse(
 test('Worker serves API requests from local D1 with B2 S3 configuration and no R2 binding', async () => {
   const persistenceDir = await mkdtemp(path.join(os.tmpdir(), 'px-worker-local-'));
   const port = await getFreePort();
+  const qrBytes = Buffer.from('worker-local QR fixture');
+  const qrSha256 = createHash('sha256').update(qrBytes).digest('hex');
+  const s3Server = createServer((_request, response) => {
+    response.writeHead(200, {
+      'Content-Length': qrBytes.byteLength,
+      'Content-Type': 'image/png',
+      'x-amz-meta-sha256': qrSha256,
+    });
+    response.end(qrBytes);
+  });
+  s3Server.listen(0, '127.0.0.1');
+  await once(s3Server, 'listening');
+  const s3Address = s3Server.address();
+  assert(s3Address && typeof s3Address !== 'string');
   let child: ChildProcess | undefined;
   let workerOutput = '';
   try {
@@ -98,17 +114,6 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
       persistenceDir,
       '--force',
     ]);
-    runLocalWrangler([
-      'd1',
-      'execute',
-      'DB',
-      '--local',
-      '--persist-to',
-      persistenceDir,
-      '--command',
-      `UPDATE platform_settings SET data_json = json_set(data_json, '$.adminPasswordHash', 'local-test-hash') WHERE singleton_key = 'singleton'`,
-    ]);
-
     child = spawn(
       process.execPath,
       [
@@ -126,7 +131,7 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
         '--var',
         'PRINTXPRESS_ADMIN_BOOTSTRAP_PASSWORD:worker-local-test-bootstrap-secret',
         '--var',
-        'B2_S3_ENDPOINT:https://s3.test.invalid',
+        `B2_S3_ENDPOINT:http://127.0.0.1:${s3Address.port}`,
         '--var',
         'B2_S3_REGION:test-region-1',
         '--var',
@@ -154,9 +159,47 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
 
     const baseUrl = `http://127.0.0.1:${port}`;
     await waitForWorker(child, baseUrl, () => workerOutput);
+    runLocalWrangler([
+      'd1',
+      'execute',
+      'DB',
+      '--local',
+      '--persist-to',
+      persistenceDir,
+      '--command',
+      `UPDATE platform_settings SET data_json = json_set(data_json, '$.adminPasswordHash', 'local-test-hash', '$.planPaymentQrObjectKey', 'diagnostics/worker-test-qr.png', '$.planPaymentQrSha256', '${qrSha256}', '$.planPaymentQrContentType', 'image/png') WHERE singleton_key = 'singleton'`,
+    ]);
+    const qrKeyCheck = runLocalWrangler([
+      'd1',
+      'execute',
+      'DB',
+      '--local',
+      '--persist-to',
+      persistenceDir,
+      '--command',
+      `SELECT json_extract(data_json, '$.planPaymentQrObjectKey') AS qr_key FROM platform_settings WHERE singleton_key = 'singleton'`,
+    ]);
+    assert.match(qrKeyCheck, /diagnostics\/worker-test-qr\.png/);
+
     const response = await fetch(`${baseUrl}/api/state`);
     assert.equal(response.status, 200);
-    assert.equal(typeof (await response.json()), 'object');
+    const state = (await response.json()) as {
+      platformSettings: { planPaymentQrDataUrl?: string };
+    };
+    assert.equal(
+      state.platformSettings.planPaymentQrDataUrl,
+      `data:image/png;base64,${qrBytes.toString('base64')}`
+    );
+
+    const overviewResponse = await fetch(`${baseUrl}/api/platform/overview`);
+    assert.equal(overviewResponse.status, 200);
+    const overview = (await overviewResponse.json()) as {
+      platformSettings: { planPaymentQrDataUrl?: string };
+    };
+    assert.equal(
+      overview.platformSettings.planPaymentQrDataUrl,
+      `data:image/png;base64,${qrBytes.toString('base64')}`
+    );
 
     const internalAsset = await fetch(
       `${baseUrl}/_internal/agent-dist/PrintXpressNative.exe`
@@ -174,6 +217,10 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
       maxRetries: 10,
       retryDelay: 250,
     });
+    s3Server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      s3Server.close((error) => (error ? reject(error) : resolve()))
+    );
   }
 });
 
