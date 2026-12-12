@@ -4,6 +4,12 @@
   "main": "worker.ts",
   "compatibility_date": "2025-10-22",
   "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+  "ENVIRONMENT": "staging",
+  "B2_S3_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+  "B2_S3_REGION": "us-east-005",
+  "B2_BUCKET_NAME": "printxpress-staging-files"
+},
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
