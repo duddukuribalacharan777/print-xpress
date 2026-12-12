@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { pbkdf2Sync } from 'node:crypto';
 import test from 'node:test';
 import {
+  getPasswordCryptoOperationStage,
   hashPassword,
   PASSWORD_HASH_ITERATIONS,
   verifyPassword,
 } from '../password-security.ts';
+import { sanitizeErrorDiagnostics } from '../error-diagnostics.ts';
 
 test('password hashes use the configured PBKDF2 profile and independent salts', async () => {
   const firstHash = await hashPassword('Correct Horse Battery Staple');
@@ -92,6 +94,76 @@ test('malformed PBKDF2 hashes are rejected without deriving a password key', asy
     assert.deepEqual(await verifyPassword('any password', malformedHash), {
       valid: false,
       needsUpgrade: false,
+    });
+  }
+});
+
+test('PBKDF2 importKey failures retain the original error and identify the stage', async () => {
+  const error = new Error('sensitive test detail');
+  error.name = 'NotSupportedError';
+  const originalStack = error.stack;
+  const subtle = globalThis.crypto.subtle;
+  const originalImportKey = subtle.importKey;
+  Object.defineProperty(subtle, 'importKey', {
+    configurable: true,
+    writable: true,
+    value: async () => {
+      throw error;
+    },
+  });
+
+  try {
+    await assert.rejects(hashPassword('stage-test-password'), (caught: unknown) => {
+      assert.strictEqual(caught, error);
+      assert.equal(error.name, 'NotSupportedError');
+      assert.equal(error.stack, originalStack);
+      assert.equal(getPasswordCryptoOperationStage(caught), 'pbkdf2-import-key');
+      const diagnostics = sanitizeErrorDiagnostics(caught);
+      assert.equal(diagnostics.operationStage, 'pbkdf2-import-key');
+      assert.equal(diagnostics.message, '[redacted]');
+      assert.equal(JSON.stringify(diagnostics).includes('sensitive test detail'), false);
+      return true;
+    });
+  } finally {
+    Object.defineProperty(subtle, 'importKey', {
+      configurable: true,
+      writable: true,
+      value: originalImportKey,
+    });
+  }
+});
+
+test('PBKDF2 deriveBits failures retain the original error and identify the stage', async () => {
+  const error = new Error('sensitive test detail');
+  error.name = 'NotSupportedError';
+  const originalStack = error.stack;
+  const subtle = globalThis.crypto.subtle;
+  const originalDeriveBits = subtle.deriveBits;
+  Object.defineProperty(subtle, 'deriveBits', {
+    configurable: true,
+    writable: true,
+    value: async () => {
+      throw error;
+    },
+  });
+
+  try {
+    await assert.rejects(hashPassword('stage-test-password'), (caught: unknown) => {
+      assert.strictEqual(caught, error);
+      assert.equal(error.name, 'NotSupportedError');
+      assert.equal(error.stack, originalStack);
+      assert.equal(getPasswordCryptoOperationStage(caught), 'pbkdf2-derive-bits');
+      const diagnostics = sanitizeErrorDiagnostics(caught);
+      assert.equal(diagnostics.operationStage, 'pbkdf2-derive-bits');
+      assert.equal(diagnostics.message, '[redacted]');
+      assert.equal(JSON.stringify(diagnostics).includes('sensitive test detail'), false);
+      return true;
+    });
+  } finally {
+    Object.defineProperty(subtle, 'deriveBits', {
+      configurable: true,
+      writable: true,
+      value: originalDeriveBits,
     });
   }
 });

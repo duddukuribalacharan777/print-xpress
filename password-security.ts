@@ -6,6 +6,24 @@ const MAX_SUPPORTED_ITERATIONS = 2_000_000;
 const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_HASH_BYTES = 32;
 
+export type PasswordCryptoOperationStage =
+  | 'pbkdf2-import-key'
+  | 'pbkdf2-derive-bits';
+
+const passwordCryptoOperationStages = new WeakMap<object, PasswordCryptoOperationStage>();
+
+export function getPasswordCryptoOperationStage(
+  error: unknown
+): PasswordCryptoOperationStage | undefined {
+  if (
+    (typeof error === 'object' && error !== null) ||
+    typeof error === 'function'
+  ) {
+    return passwordCryptoOperationStages.get(error);
+  }
+  return undefined;
+}
+
 export interface PasswordVerification {
   valid: boolean;
   needsUpgrade: boolean;
@@ -78,24 +96,49 @@ async function derivePasswordHash(
   new Uint8Array(passwordBuffer).set(passwordBytes);
   const saltBuffer = new ArrayBuffer(salt.byteLength);
   new Uint8Array(saltBuffer).set(salt);
-  const passwordKey = await globalThis.crypto.subtle.importKey(
-    'raw',
-    passwordBuffer,
-    'PBKDF2',
-    false,
-    ['deriveBits']
+  const passwordKey = await runPasswordCryptoOperation(
+    'pbkdf2-import-key',
+    () =>
+      globalThis.crypto.subtle.importKey(
+        'raw',
+        passwordBuffer,
+        'PBKDF2',
+        false,
+        ['deriveBits']
+      )
   );
-  const derivedBits = await globalThis.crypto.subtle.deriveBits(
-    {
-      name: 'PBKDF2',
-      hash: 'SHA-256',
-      salt: saltBuffer,
-      iterations,
-    },
-    passwordKey,
-    PASSWORD_HASH_BYTES * 8
+  const derivedBits = await runPasswordCryptoOperation(
+    'pbkdf2-derive-bits',
+    () =>
+      globalThis.crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          hash: 'SHA-256',
+          salt: saltBuffer,
+          iterations,
+        },
+        passwordKey,
+        PASSWORD_HASH_BYTES * 8
+      )
   );
   return new Uint8Array(derivedBits);
+}
+
+async function runPasswordCryptoOperation<T>(
+  stage: PasswordCryptoOperationStage,
+  operation: () => Promise<T>
+): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (
+      (typeof error === 'object' && error !== null) ||
+      typeof error === 'function'
+    ) {
+      passwordCryptoOperationStages.set(error, stage);
+    }
+    throw error;
+  }
 }
 
 function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {

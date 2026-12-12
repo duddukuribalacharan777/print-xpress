@@ -1,7 +1,13 @@
+import {
+  getPasswordCryptoOperationStage,
+  type PasswordCryptoOperationStage,
+} from './password-security.ts';
+
 export interface SanitizedErrorDiagnostics {
   name: string;
   message: string;
   stackFrames: string[];
+  operationStage?: PasswordCryptoOperationStage;
 }
 
 const SAFE_GENERIC_MESSAGES = new Set([
@@ -30,11 +36,13 @@ export function sanitizeErrorDiagnostics(error: unknown): SanitizedErrorDiagnost
   const message = SAFE_GENERIC_MESSAGES.has(normalizedMessage)
     ? normalizedMessage
     : '[redacted]';
+  const operationStage = getPasswordCryptoOperationStage(error);
 
   return {
     name,
     message,
     stackFrames: sanitizeStackFrames(error.stack),
+    ...(operationStage ? { operationStage } : {}),
   };
 }
 

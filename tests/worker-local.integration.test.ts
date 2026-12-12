@@ -305,6 +305,8 @@ test('Worker returns a safe operator diagnostic when B2 configuration is missing
         '--persist-to',
         persistenceDir,
         '--var',
+        'ENVIRONMENT:',
+        '--var',
         'B2_S3_ENDPOINT:',
         '--var',
         'B2_S3_REGION:',
