@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:backend": "node --import tsx --test tests/backend-agent-claim.test.ts tests/json-file-repository.test.ts tests/repository-contract.test.ts tests/d1-repository.test.ts tests/password-security.test.ts tests/password-migration.test.ts tests/file-storage.test.ts tests/s3-storage.test.ts tests/installer-assets.test.ts tests/api-route-coverage.test.ts tests/worker-local.integration.test.ts",
+    "test:backend": "node --import tsx --test tests/backend-agent-claim.test.ts tests/json-file-repository.test.ts tests/repository-contract.test.ts tests/d1-repository.test.ts tests/password-security.test.ts tests/password-migration.test.ts tests/file-storage.test.ts tests/s3-storage.test.ts tests/installer-assets.test.ts tests/api-route-coverage.test.ts tests/error-diagnostics.test.ts tests/worker-local.integration.test.ts",
     "dev:worker": "npm run build && wrangler dev",
     "typecheck:worker": "wrangler types && tsc --noEmit -p tsconfig.worker.json"
   },

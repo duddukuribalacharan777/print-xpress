@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { sanitizeErrorDiagnostics } from './error-diagnostics.ts';
 import {
   DEFAULT_PLATFORM_QR_URL,
   DEFAULT_PRICING,
@@ -782,6 +783,7 @@ export interface PrintXpressAppOptions {
   fileStorage?: PrintXpressFileStorage;
   readInstallerAsset?: (relativePath: string) => Promise<Buffer | null>;
   getInstallerSha256?: () => Promise<string | null>;
+  logSanitizedErrorDiagnostics?: boolean;
 }
 
 export async function createApp(
@@ -4586,10 +4588,17 @@ export async function createApp(
         next(new Error('Request failed after response headers were sent.'));
         return;
       }
-      console.error(
-        'Request failed:',
-        error instanceof Error ? error.name : 'Unknown error'
-      );
+      if (options.logSanitizedErrorDiagnostics) {
+        console.error(
+          'Request failed:',
+          JSON.stringify(sanitizeErrorDiagnostics(error))
+        );
+      } else {
+        console.error(
+          'Request failed:',
+          error instanceof Error ? error.name : 'Unknown error'
+        );
+      }
       res.status(500).json({ error: 'Internal server error.' });
     }
   );

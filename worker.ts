@@ -5,6 +5,7 @@ import {
   B2ConfigurationError,
   createB2S3FileStorageFromEnvironment,
 } from './file-storage.ts';
+import { sanitizeErrorDiagnostics } from './error-diagnostics.ts';
 import { createInstallerAssetReader, readInstallerSha256 } from './installer-assets.ts';
 
 interface Env {
@@ -64,6 +65,8 @@ function logStartupDiagnostics(env: Env): void {
 
 async function startApplication(env: Env): Promise<void> {
   logStartupDiagnostics(env);
+  const logSanitizedErrorDiagnostics =
+    env.ENVIRONMENT?.trim().toLowerCase() === 'staging';
   const repository = new D1PrintXpressRepository(env.DB);
   const fileStorage = createB2S3FileStorageFromEnvironment(
     {
@@ -84,6 +87,7 @@ async function startApplication(env: Env): Promise<void> {
     fileStorage,
     readInstallerAsset: createInstallerAssetReader(fileStorage),
     getInstallerSha256: () => readInstallerSha256(fileStorage),
+    logSanitizedErrorDiagnostics,
   });
   app.listen(port);
 }
@@ -113,13 +117,24 @@ export default {
       return await nodeHandler.fetch(request, env, context);
     } catch (error) {
       startup = undefined;
+      const logSanitizedErrorDiagnostics =
+        env.ENVIRONMENT?.trim().toLowerCase() === 'staging';
       if (error instanceof B2ConfigurationError) {
-        console.error('PrintXpress Worker configuration error:', error.message);
+        console.error(
+          'PrintXpress Worker configuration error:',
+          logSanitizedErrorDiagnostics
+            ? JSON.stringify(sanitizeErrorDiagnostics(error))
+            : error.message
+        );
         return Response.json({ error: error.message }, { status: 503 });
       }
       console.error(
         'PrintXpress Worker request failed:',
-        error instanceof Error ? error.name : 'Unknown error'
+        logSanitizedErrorDiagnostics
+          ? JSON.stringify(sanitizeErrorDiagnostics(error))
+          : error instanceof Error
+            ? error.name
+            : 'Unknown error'
       );
       return Response.json({ error: 'Internal server error.' }, { status: 500 });
     }
