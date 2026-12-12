@@ -14,6 +14,12 @@ import test from 'node:test';
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const wrangler = path.join(projectRoot, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 
+interface WorkerStartupDiagnostics {
+  environment: string;
+  deploymentVersionId: string;
+  b2Bindings: Record<string, boolean>;
+}
+
 function runLocalWrangler(args: string[]): string {
   const result = spawnSync(process.execPath, [wrangler, ...args], {
     cwd: projectRoot,
@@ -48,7 +54,7 @@ async function waitForWorker(
   url: string,
   output: () => string
 ): Promise<void> {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
     if (child.exitCode !== null) {
       throw new Error(`Local Worker exited before readiness.\n${output()}`);
     }
@@ -57,6 +63,8 @@ async function waitForWorker(
         signal: AbortSignal.timeout(2_000),
       });
       if (response.ok) return;
+      await response.body?.cancel();
+      await delay(250);
     } catch {
       await delay(250);
     }
@@ -82,6 +90,12 @@ async function waitForWorkerResponse(
     }
   }
   throw new Error(`Timed out waiting for a local Worker response.\n${output()}`);
+}
+
+function readWorkerStartupDiagnostics(output: string): WorkerStartupDiagnostics {
+  const match = output.match(/PrintXpress Worker startup: (\{[^\r\n]*\})/);
+  assert(match, `Worker startup diagnostics were not logged.\n${output}`);
+  return JSON.parse(match[1]) as WorkerStartupDiagnostics;
 }
 
 test('Worker serves API requests from local D1 with B2 S3 configuration and no R2 binding', async () => {
@@ -127,6 +141,8 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
         '--persist-to',
         persistenceDir,
         '--var',
+        'ENVIRONMENT:production',
+        '--var',
         'AGENT_SIGNED_URL_SECRET:worker-local-test-signed-url-secret',
         '--var',
         'PRINTXPRESS_ADMIN_BOOTSTRAP_PASSWORD:worker-local-test-bootstrap-secret',
@@ -143,7 +159,7 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
         '--show-interactive-dev-session',
         'false',
         '--log-level',
-        'error',
+        'info',
       ],
       {
         cwd: projectRoot,
@@ -159,6 +175,30 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
 
     const baseUrl = `http://127.0.0.1:${port}`;
     await waitForWorker(child, baseUrl, () => workerOutput);
+    const startupDiagnostics = readWorkerStartupDiagnostics(workerOutput);
+    assert.equal(startupDiagnostics.environment, 'production');
+    assert.equal(startupDiagnostics.deploymentVersionId, 'unavailable');
+    assert.deepEqual(startupDiagnostics.b2Bindings, {
+      B2_S3_ENDPOINT: true,
+      B2_S3_REGION: true,
+      B2_BUCKET_NAME: true,
+      B2_APPLICATION_KEY_ID: true,
+      B2_APPLICATION_KEY: true,
+    });
+    const startupLog = workerOutput
+      .split(/\r?\n/)
+      .find((line) => line.includes('PrintXpress Worker startup:'));
+    assert(startupLog);
+    for (const configuredValue of [
+      `http://127.0.0.1:${s3Address.port}`,
+      'test-region-1',
+      'printxpress-test-bucket',
+      'test-key-id-not-a-credential',
+      'test-application-key-not-a-credential',
+    ]) {
+      assert.equal(startupLog.includes(configuredValue), false);
+    }
+
     runLocalWrangler([
       'd1',
       'execute',
@@ -255,7 +295,7 @@ test('Worker returns a safe operator diagnostic when B2 configuration is missing
         '--show-interactive-dev-session',
         'false',
         '--log-level',
-        'error',
+        'info',
       ],
       {
         cwd: projectRoot,
@@ -280,6 +320,16 @@ test('Worker returns a safe operator diagnostic when B2 configuration is missing
         'Backblaze B2 configuration is incomplete. Set required variable(s): ' +
         'B2_S3_ENDPOINT, B2_S3_REGION, B2_BUCKET_NAME, ' +
         'B2_APPLICATION_KEY_ID, B2_APPLICATION_KEY.',
+    });
+    const startupDiagnostics = readWorkerStartupDiagnostics(workerOutput);
+    assert.equal(startupDiagnostics.environment, 'unavailable');
+    assert.equal(startupDiagnostics.deploymentVersionId, 'unavailable');
+    assert.deepEqual(startupDiagnostics.b2Bindings, {
+      B2_S3_ENDPOINT: false,
+      B2_S3_REGION: false,
+      B2_BUCKET_NAME: false,
+      B2_APPLICATION_KEY_ID: false,
+      B2_APPLICATION_KEY: false,
     });
     assert.doesNotMatch(workerOutput, /applicationKey|secretAccessKey|credential values/i);
   } finally {

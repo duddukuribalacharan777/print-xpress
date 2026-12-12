@@ -17,13 +17,53 @@ interface Env {
   B2_BUCKET_NAME: string;
   B2_APPLICATION_KEY_ID: string;
   B2_APPLICATION_KEY: string;
+  ENVIRONMENT?: string;
+  CF_VERSION_METADATA?: {
+    id?: string;
+  };
 }
 
 const port = 8787;
 const nodeHandler = httpServerHandler({ port });
 let startup: Promise<void> | undefined;
 
+function logStartupDiagnostics(env: Env): void {
+  const allowedEnvironments = new Set([
+    'development',
+    'preview',
+    'production',
+    'staging',
+  ]);
+  const environment = env.ENVIRONMENT?.trim().toLowerCase();
+  const deploymentVersionId = env.CF_VERSION_METADATA?.id;
+  const isVersionId = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+  console.info(
+    `PrintXpress Worker startup: ${JSON.stringify({
+      environment:
+        environment && allowedEnvironments.has(environment)
+          ? environment
+          : 'unavailable',
+      deploymentVersionId:
+        deploymentVersionId && isVersionId.test(deploymentVersionId)
+          ? deploymentVersionId
+          : 'unavailable',
+      b2Bindings: {
+        B2_S3_ENDPOINT: typeof env.B2_S3_ENDPOINT === 'string' && !!env.B2_S3_ENDPOINT.trim(),
+        B2_S3_REGION: typeof env.B2_S3_REGION === 'string' && !!env.B2_S3_REGION.trim(),
+        B2_BUCKET_NAME: typeof env.B2_BUCKET_NAME === 'string' && !!env.B2_BUCKET_NAME.trim(),
+        B2_APPLICATION_KEY_ID:
+          typeof env.B2_APPLICATION_KEY_ID === 'string' &&
+          !!env.B2_APPLICATION_KEY_ID.trim(),
+        B2_APPLICATION_KEY:
+          typeof env.B2_APPLICATION_KEY === 'string' && !!env.B2_APPLICATION_KEY.trim(),
+      },
+    })}`
+  );
+}
+
 async function startApplication(env: Env): Promise<void> {
+  logStartupDiagnostics(env);
   const repository = new D1PrintXpressRepository(env.DB);
   const fileStorage = createB2S3FileStorageFromEnvironment(
     {
