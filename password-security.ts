@@ -72,11 +72,15 @@ async function derivePasswordHash(
   salt: Uint8Array,
   iterations: number
 ): Promise<Uint8Array> {
+  const passwordBytes = new TextEncoder().encode(password);
+  // Pass importKey a standalone ArrayBuffer, matching the Workers Web Crypto input contract.
+  const passwordBuffer = new ArrayBuffer(passwordBytes.byteLength);
+  new Uint8Array(passwordBuffer).set(passwordBytes);
   const saltBuffer = new ArrayBuffer(salt.byteLength);
   new Uint8Array(saltBuffer).set(salt);
   const passwordKey = await globalThis.crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(password),
+    passwordBuffer,
     'PBKDF2',
     false,
     ['deriveBits']

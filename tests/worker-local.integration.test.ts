@@ -128,6 +128,16 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
       persistenceDir,
       '--force',
     ]);
+    runLocalWrangler([
+      'd1',
+      'execute',
+      'DB',
+      '--local',
+      '--persist-to',
+      persistenceDir,
+      '--command',
+      `INSERT INTO platform_settings (singleton_key, data_json) VALUES ('singleton', '{"adminEmail":"worker-local-admin@example.invalid"}')`,
+    ]);
     child = spawn(
       process.execPath,
       [
@@ -141,7 +151,7 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
         '--persist-to',
         persistenceDir,
         '--var',
-        'ENVIRONMENT:production',
+        'ENVIRONMENT:staging',
         '--var',
         'AGENT_SIGNED_URL_SECRET:worker-local-test-signed-url-secret',
         '--var',
@@ -176,7 +186,7 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
     const baseUrl = `http://127.0.0.1:${port}`;
     await waitForWorker(child, baseUrl, () => workerOutput);
     const startupDiagnostics = readWorkerStartupDiagnostics(workerOutput);
-    assert.equal(startupDiagnostics.environment, 'production');
+    assert.equal(startupDiagnostics.environment, 'staging');
     assert.equal(startupDiagnostics.deploymentVersionId, 'unavailable');
     assert.deepEqual(startupDiagnostics.b2Bindings, {
       B2_S3_ENDPOINT: true,
@@ -185,6 +195,18 @@ test('Worker serves API requests from local D1 with B2 S3 configuration and no R
       B2_APPLICATION_KEY_ID: true,
       B2_APPLICATION_KEY: true,
     });
+    const adminLogin = await fetch(`${baseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'worker-local-admin@example.invalid',
+        password: 'worker-local-test-bootstrap-secret',
+      }),
+    });
+    assert.equal(adminLogin.status, 200);
+    await adminLogin.body?.cancel();
+    assert.equal(workerOutput.includes('worker-local-test-bootstrap-secret'), false);
+
     const startupLog = workerOutput
       .split(/\r?\n/)
       .find((line) => line.includes('PrintXpress Worker startup:'));

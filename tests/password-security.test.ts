@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { pbkdf2Sync } from 'node:crypto';
 import test from 'node:test';
 import {
   hashPassword,
@@ -48,4 +49,49 @@ test('legacy plaintext verifies only during transition and is marked for upgrade
     await verifyPassword('legacy-password', 'pbkdf2-sha256$malformed', 'legacy-password'),
     { valid: false, needsUpgrade: false }
   );
+});
+
+test('existing PBKDF2-HMAC-SHA-256 hashes remain verifiable', async () => {
+  const password = 'existing-stored-password';
+  const salt = Buffer.from('00112233445566778899aabbccddeeff', 'hex');
+  const derivedHash = pbkdf2Sync(
+    password,
+    salt,
+    PASSWORD_HASH_ITERATIONS,
+    32,
+    'sha256'
+  ).toString('hex');
+  const storedHash = [
+    'pbkdf2-sha256',
+    'v1',
+    String(PASSWORD_HASH_ITERATIONS),
+    salt.toString('hex'),
+    derivedHash,
+  ].join('$');
+
+  assert.deepEqual(await verifyPassword(password, storedHash), {
+    valid: true,
+    needsUpgrade: false,
+  });
+  assert.deepEqual(await verifyPassword('incorrect password', storedHash), {
+    valid: false,
+    needsUpgrade: false,
+  });
+});
+
+test('malformed PBKDF2 hashes are rejected without deriving a password key', async () => {
+  const malformedHashes = [
+    'pbkdf2-sha256$v2$600000$00112233445566778899aabbccddeeff$' + 'a'.repeat(64),
+    'pbkdf2-sha256$v1$599999$00112233445566778899aabbccddeeff$' + 'a'.repeat(64),
+    'pbkdf2-sha256$v1$2000001$00112233445566778899aabbccddeeff$' + 'a'.repeat(64),
+    'pbkdf2-sha256$v1$600000$not-hex$' + 'a'.repeat(64),
+    'pbkdf2-sha256$v1$600000$00112233445566778899aabbccddeeff$abcd',
+  ];
+
+  for (const malformedHash of malformedHashes) {
+    assert.deepEqual(await verifyPassword('any password', malformedHash), {
+      valid: false,
+      needsUpgrade: false,
+    });
+  }
 });
