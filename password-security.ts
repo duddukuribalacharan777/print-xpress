@@ -91,37 +91,41 @@ async function derivePasswordHash(
   iterations: number
 ): Promise<Uint8Array> {
   const passwordBytes = new TextEncoder().encode(password);
-  // Pass importKey a standalone ArrayBuffer, matching the Workers Web Crypto input contract.
-  const passwordBuffer = new ArrayBuffer(passwordBytes.byteLength);
-  new Uint8Array(passwordBuffer).set(passwordBytes);
-  const saltBuffer = new ArrayBuffer(salt.byteLength);
-  new Uint8Array(saltBuffer).set(salt);
-  const passwordKey = await runPasswordCryptoOperation(
-    'pbkdf2-import-key',
-    () =>
-      globalThis.crypto.subtle.importKey(
-        'raw',
-        passwordBuffer,
-        'PBKDF2',
-        false,
-        ['deriveBits']
-      )
-  );
-  const derivedBits = await runPasswordCryptoOperation(
-    'pbkdf2-derive-bits',
-    () =>
-      globalThis.crypto.subtle.deriveBits(
-        {
-          name: 'PBKDF2',
-          hash: 'SHA-256',
-          salt: saltBuffer,
-          iterations,
-        },
-        passwordKey,
-        PASSWORD_HASH_BYTES * 8
-      )
-  );
-  return new Uint8Array(derivedBits);
+  try {
+    // Pass importKey standalone ArrayBuffers, matching the Workers Web Crypto input contract.
+    const passwordBuffer = new ArrayBuffer(passwordBytes.byteLength);
+    new Uint8Array(passwordBuffer).set(passwordBytes);
+    const saltBuffer = new ArrayBuffer(salt.byteLength);
+    new Uint8Array(saltBuffer).set(salt);
+    const passwordKey = await runPasswordCryptoOperation(
+      'pbkdf2-import-key',
+      () =>
+        globalThis.crypto.subtle.importKey(
+          'raw',
+          passwordBuffer,
+          'PBKDF2',
+          false,
+          ['deriveBits']
+        )
+    );
+    const derivedBits = await runPasswordCryptoOperation(
+      'pbkdf2-derive-bits',
+      () =>
+        globalThis.crypto.subtle.deriveBits(
+          {
+            name: 'PBKDF2',
+            hash: 'SHA-256',
+            salt: saltBuffer,
+            iterations,
+          },
+          passwordKey,
+          PASSWORD_HASH_BYTES * 8
+        )
+    );
+    return new Uint8Array(derivedBits);
+  } catch (error) {
+    throw error;
+  }
 }
 
 async function runPasswordCryptoOperation<T>(

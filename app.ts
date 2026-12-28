@@ -1269,9 +1269,25 @@ export async function createApp(
 
     const platformSettings = await repository.getPlatformSettings();
     const configuredEmail = platformSettings.adminEmail.toLowerCase();
+    const bootstrapPassword = options.adminBootstrapPassword?.trim();
+    let passwordValid = false;
+    try {
+      passwordValid =
+        !!bootstrapPassword &&
+        cleanPassword === bootstrapPassword &&
+        cleanEmail === configuredEmail;
+      if (!passwordValid) {
+        passwordValid = await verifyAndUpgradeAdminPassword(
+          platformSettings,
+          cleanPassword
+        );
+      }
+    } catch {
+      passwordValid = false;
+    }
     if (
       cleanEmail !== configuredEmail ||
-      !(await verifyAndUpgradeAdminPassword(platformSettings, cleanPassword))
+      !passwordValid
     ) {
       res.status(401).json({
         error: 'Invalid Website Admin email or password.',
